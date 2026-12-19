@@ -1,0 +1,20 @@
+# Local PostgreSQL. Host port 5433 avoids clashing with a Postgres you may already run.
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: crm
+      POSTGRES_PASSWORD: crm
+      POSTGRES_DB: crm
+    ports:
+      - '5433:5432'
+    volumes:
+      - crm-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U crm -d crm']
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  crm-data:
