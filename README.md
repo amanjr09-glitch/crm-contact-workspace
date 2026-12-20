@@ -3,6 +3,9 @@
 > Browse, search, filter and edit contacts and their tags. Built so that search, filtering,
 > sorting and pagination stay fast with millions of contacts.
 
+**Live demo:** <https://crm-contact-workspace-ea2g.onrender.com> (50,000 seeded contacts).
+The API runs on a free plan that sleeps when idle, so the first load can take up to a minute.
+
 ### Table of Contents
 
 - [Status](#status)
@@ -28,8 +31,9 @@ The reasoning behind each decision is written up in [docs/DESIGN.md](docs/DESIGN
 | --- | --- |
 | Backend API | Complete, 115 tests |
 | Database schema, migrations, seed data | Complete |
-| Frontend: contact list, contact detail, tags, activity | Complete, 130 tests |
-| Deployment | Not deployed yet |
+| Frontend: contact list, contact detail, tags, activity | Complete, 132 tests |
+| Deployment | Live: page and API on Render, database on Supabase |
+| CI | GitHub Actions: type check, lint, tests and build on every push |
 
 ## Tech Stack
 
@@ -363,7 +367,9 @@ a conflicting update resolved by saving again, bulk tagging, and adding and remo
   "not part of this demo". They are: Delete, the sidebar items other
   than Contacts, Notifications, the account avatar, and the Notes, Emails and
   Files tabs on a contact's profile. Everything else on screen is real.
-- Not deployed yet.
+- **The live demo is slow to wake and slower than local.** The free API sleeps when idle,
+  and it runs in a different region from the database, so each request takes about half a
+  second.
 - A selection is dropped when the page, search or filters change.
 - Tagging everything is driven by the browser, so closing the tab stops it part-way (what
   was done stays done). A server-side job would be the next step for very large runs.
