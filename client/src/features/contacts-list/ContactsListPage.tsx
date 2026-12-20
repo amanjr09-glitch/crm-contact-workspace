@@ -14,7 +14,8 @@ import { ImportContactsDialog } from '../contacts-import/ImportContactsDialog';
 import { formatDate } from '../../lib/format';
 import { setSimulatorTarget } from '../../lib/simulatorTarget';
 import type { ColumnKey } from './columns';
-import { ContactsTable, ContactsTableSkeleton } from './ContactsTable';
+import { ContactsTable } from './ContactsTable';
+import { Loader } from '../../components/Loader';
 import { ListToolbar } from './ListToolbar';
 import {
   PAGE_SIZES,
@@ -149,8 +150,7 @@ export function ContactsListPage() {
             total ? (
               <p>
                 {total.count.toLocaleString('en')}
-                {total.isCapped && '+'}
-                {total.count === 1 && !total.isCapped ? ' contact' : ' contacts'}
+                {total.count === 1 ? ' contact' : ' contacts'}
               </p>
             ) : (
               <p>Loading…</p>
@@ -187,7 +187,11 @@ export function ContactsListPage() {
           </ul>
         )}
 
-        {contacts.isPending && <ContactsTableSkeleton />}
+        {contacts.isPending && (
+          <div className="grid flex-1 border-t">
+            <Loader label="Loading contacts" />
+          </div>
+        )}
 
         {/* The list could not be loaded at all: say why, with a way to try again. */}
         {contacts.isError && items.length === 0 && (
@@ -318,8 +322,8 @@ export function ContactsListPage() {
       {total && (
         <BulkTagBar
           selected={selectedContacts}
-          totalLabel={`${total.count.toLocaleString('en')}${total.isCapped ? '+' : ''}`}
-          canSelectAll={total.isCapped || total.count > selectedContacts.length}
+          totalLabel={total.count.toLocaleString('en')}
+          canSelectAll={total.count > selectedContacts.length}
           allMatching={allMatching ? { filter: toFilter(params) } : null}
           onSelectAll={() => setAllMatching(true)}
           onClear={clearSelection}

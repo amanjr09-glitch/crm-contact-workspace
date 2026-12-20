@@ -16,9 +16,6 @@ import {
 import type { Contact, ContactChanges, ContactPage, ContactRecord } from './contacts.types.js';
 import { decodeCursor, encodeCursor } from './cursor.js';
 
-/** We count matches up to this number and then report "10,000+". */
-const COUNT_CAP = 10_000;
-
 export async function listContacts(query: ListQuery): Promise<ContactPage> {
   const { limit } = query;
   // With no sort asked for, the newest contacts come first: that is what someone opening
@@ -41,7 +38,7 @@ export async function listContacts(query: ListQuery): Promise<ContactPage> {
       after: cursor ?? undefined,
       limit: limit + 1,
     }),
-    contactsRepository.countMatches(pool, filters, COUNT_CAP + 1),
+    contactsRepository.countMatches(pool, filters),
   ]);
 
   const hasMore = rows.length > limit;
@@ -70,7 +67,7 @@ export async function listContacts(query: ListQuery): Promise<ContactPage> {
           ? encodeCursor({ dir: 'prev', sort, key: first.sortKey, id: first.id })
           : null,
     },
-    total: { count: Math.min(count, COUNT_CAP), isCapped: count > COUNT_CAP },
+    total: { count },
   };
 }
 

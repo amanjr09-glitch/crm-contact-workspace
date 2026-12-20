@@ -1,6 +1,8 @@
 import { useActivity } from '../../api/queries';
 import type { ActivityType } from '../../api/types';
 import { ErrorNotice } from '../../components/ErrorNotice';
+import { Loader } from '../../components/Loader';
+import { StateMessage } from '../../components/StateMessage';
 import { formatDateTime, formatRelative } from '../../lib/format';
 import { ACTIVITY_KINDS, ACTIVITY_VIEWS, type ActivityView } from './activityViews';
 import { describeActivity } from './describeActivity';
@@ -16,17 +18,27 @@ export function ActivityList({ contactId, view }: { contactId: string; view: Act
     (ACTIVITY_VIEWS[view] as readonly ActivityType[]).includes(item.type),
   );
 
-  if (activity.isPending) return <p className="text-muted-foreground">Loading activity…</p>;
+  if (activity.isPending) return <Loader label="Loading activity" />;
   if (activity.isError) {
     return <ErrorNotice message={activity.error.message} onRetry={() => void activity.refetch()} />;
   }
   if (!shown || shown.length === 0) {
     return (
-      <p className="text-muted-foreground">
-        {activity.data.length === 0
-          ? 'Nothing yet. Edits and tag changes will appear here.'
-          : 'Nothing of this kind yet.'}
-      </p>
+      <div className="rounded-xl border border-dashed">
+        {activity.data.length === 0 ? (
+          <StateMessage
+            kind="empty"
+            title="No activity yet"
+            description="Edits and tag changes to this contact will appear here."
+          />
+        ) : (
+          <StateMessage
+            kind="empty"
+            title="Nothing of this kind yet"
+            description="This contact has other activity. See the Activity tab."
+          />
+        )}
+      </div>
     );
   }
 

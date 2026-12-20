@@ -11,7 +11,7 @@ afterEach(() => {
 const listPage = {
   items: [makeContact()],
   pageInfo: { nextCursor: null, prevCursor: null },
-  total: { count: 1, isCapped: false },
+  total: { count: 1 },
 };
 
 const csv = (text: string) => new File([text], 'contacts.csv', { type: 'text/csv' });

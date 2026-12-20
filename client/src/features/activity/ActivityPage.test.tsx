@@ -81,7 +81,7 @@ describe('the workspace activity page', () => {
           {
             items: [makeContact()],
             pageInfo: { nextCursor: null, prevCursor: null },
-            total: { count: 1, isCapped: false },
+            total: { count: 1 },
           },
         ];
       }

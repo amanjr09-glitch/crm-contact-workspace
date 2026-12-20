@@ -13,7 +13,7 @@ import { TagForm } from '../tags/TagForm';
 interface Props {
   /** The contacts ticked on this page. */
   selected: Contact[];
-  /** How many contacts the current search and filters match, as text: "40" or "10,000+". */
+  /** How many contacts the current search and filters match, as text: "40" or "48,213". */
   totalLabel: string;
   /** True when more contacts match than are ticked, so "select all" has something to add. */
   canSelectAll: boolean;

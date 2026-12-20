@@ -160,8 +160,9 @@ The full schema with a comment on every index is in
 - **Cursor pagination, not page numbers.** The next page is "the 25 rows after this one",
   which is an index seek at any depth. The trade-off is Next and Previous only, with no
   jumping to page 400.
-- **The result count is capped at 10,000.** Counting every match costs as much as reading
-  every match, so the UI shows "10,000+".
+- **The result count is exact.** The list shows how many contacts match, to the last one.
+  Counting every match costs as much as reading every match, so with millions of rows and a
+  broad filter this is the first query to cap or estimate.
 - **Email uniqueness is enforced by the database.** A check in application code can be
   beaten by two requests arriving together; a `UNIQUE` constraint cannot.
 - **Activity is written in the same transaction as the change it describes.**
@@ -330,8 +331,14 @@ Cursor against offset, reaching the same row 500,000 rows in (query time only):
 
 ```sh
 cd server && npm test     # 115 tests, needs the Docker database running
-cd client && npm test     # 130 tests
+cd client && npm test     # 132 tests
 ```
+
+**CI and deployment.** `.github/workflows/ci.yml` runs the type check, lint, tests and build
+for both folders on every push and pull request; the server job starts its own Postgres.
+When a push to `main` passes, the workflow calls Render's deploy hooks for the API and the
+page. The hook URLs are repository secrets (`RENDER_DEPLOY_HOOK_API`,
+`RENDER_DEPLOY_HOOK_PAGE`); a deploy step is skipped while its secret is not set.
 
 The backend tests make real HTTP requests against a real Postgres database, because the
 riskiest behaviour lives in SQL. They concentrate on:

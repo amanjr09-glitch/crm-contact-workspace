@@ -18,13 +18,13 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useActivity, useContact } from '../../api/queries';
 import type { Contact } from '../../api/types';
 import { CompanyLogo } from '../../components/CompanyLogo';
 import { ContactAvatar } from '../../components/ContactAvatar';
 import { CopyButton } from '../../components/CopyButton';
+import { Loader } from '../../components/Loader';
 import { StateMessage } from '../../components/StateMessage';
 import { MAX_TAGS_SHOWN, MoreTags } from '../../components/MoreTags';
 import { Truncate } from '../../components/Truncate';
@@ -59,18 +59,7 @@ export function ContactDetailPage() {
   const { id = '' } = useParams();
   const contact = useContact(id);
   if (contact.isPending) {
-    return (
-      <div className="grid gap-4 p-4 lg:p-6" role="status" aria-label="Loading contact">
-        <div className="flex items-center gap-3">
-          <Skeleton className="size-14 rounded-xl" />
-          <div className="grid gap-2">
-            <Skeleton className="h-5 w-48" />
-            <Skeleton className="h-4 w-32" />
-          </div>
-        </div>
-        <Skeleton className="h-24 rounded-lg" />
-      </div>
-    );
+    return <Loader label="Loading contact" />;
   }
 
   if (contact.isError) {
@@ -145,12 +134,12 @@ function Profile({ contact }: { contact: Contact }) {
 
           {PLACEHOLDER_TABS.map((tab) => (
             <TabsContent key={tab} value={tab}>
-              <div className="grid justify-items-center gap-1 rounded-xl border border-dashed px-4 py-14 text-center">
-                <p className="font-medium">{tab} are not part of this demo</p>
-                <p className="text-muted-foreground">
-                  The tab is shown for layout only. The assignment covers contacts, tags and
-                  activity.
-                </p>
+              <div className="rounded-xl border border-dashed">
+                <StateMessage
+                  kind="empty"
+                  title={`${tab} are not part of this demo`}
+                  description="The tab is shown for layout only. The assignment covers contacts, tags and activity."
+                />
               </div>
             </TabsContent>
           ))}

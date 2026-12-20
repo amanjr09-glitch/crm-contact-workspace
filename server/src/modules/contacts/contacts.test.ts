@@ -70,7 +70,7 @@ describe('GET /api/contacts', () => {
       tags: [{ id: vip, name: 'VIP' }],
     });
     expect(res.body.items[1].tags).toEqual([]);
-    expect(res.body.total).toEqual({ count: 3, isCapped: false });
+    expect(res.body.total).toEqual({ count: 3 });
   });
 
   it.each([

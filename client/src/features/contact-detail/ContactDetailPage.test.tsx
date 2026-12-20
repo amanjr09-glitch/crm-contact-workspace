@@ -39,6 +39,18 @@ describe('contact detail', () => {
     expect(await screen.findAllByText('Tag "Lead" added')).toHaveLength(2);
   });
 
+  it('shows an illustrated empty state when the contact has no activity', async () => {
+    mockApi(({ url }) => {
+      if (isContact(url)) return [200, makeContact()];
+      if (url.includes('/activity')) return [200, { items: [] }];
+    });
+    renderApp('/contacts/7');
+
+    expect(await screen.findByText('No activity yet')).toBeTruthy();
+    expect(screen.getByRole('img', { name: 'Nothing found' })).toBeTruthy();
+    expect(screen.getByText('Edits and tag changes to this contact will appear here.')).toBeTruthy();
+  });
+
   it('says so when the contact does not exist', async () => {
     mockApi(({ url }) => {
       if (isContact(url)) return [404, { error: { code: 'NOT_FOUND', message: 'Not found.' } }];

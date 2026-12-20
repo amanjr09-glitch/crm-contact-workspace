@@ -97,13 +97,15 @@ export async function findPage(
   return result.rows;
 }
 
-/** Counts matching contacts but stops at `cap`, so a broad filter never counts millions of rows. */
-export async function countMatches(db: Db, filters: ContactFilters, cap: number): Promise<number> {
+/**
+ * Counts every matching contact.
+ * ponytail: an exact count reads every match, so it gets slower as the table grows. With
+ * millions of rows and a broad filter, cap it again or use the planner's estimate.
+ */
+export async function countMatches(db: Db, filters: ContactFilters): Promise<number> {
   const { clauses, params } = buildWhere(filters);
-  params.push(cap);
   const result = await db.query<{ count: number }>(
-    `SELECT count(*)::int AS count
-     FROM (SELECT 1 FROM contacts c ${toWhereSql(clauses)} LIMIT $${params.length}) AS capped`,
+    `SELECT count(*)::int AS count FROM contacts c ${toWhereSql(clauses)}`,
     params,
   );
   return result.rows[0]!.count;

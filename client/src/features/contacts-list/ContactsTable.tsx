@@ -28,7 +28,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { Skeleton } from '@/components/ui/skeleton';
 import {
   Table,
   TableBody,
@@ -449,22 +448,5 @@ function RowMenu(props: { contact: Contact; name: string; listSearch: string }) 
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
-  );
-}
-
-/** Grey placeholder rows shown while the first page loads. */
-export function ContactsTableSkeleton() {
-  return (
-    <div className="grid gap-4 border-t p-4" role="status" aria-label="Loading contacts">
-      {Array.from({ length: 8 }, (_, row) => (
-        <div key={row} className="flex items-center gap-3">
-          <Skeleton className="size-9 rounded-full" />
-          <div className="grid flex-1 gap-1.5">
-            <Skeleton className="h-3.5 w-40" />
-            <Skeleton className="h-3 w-56" />
-          </div>
-        </div>
-      ))}
-    </div>
   );
 }

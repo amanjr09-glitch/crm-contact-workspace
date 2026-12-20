@@ -32,8 +32,8 @@ export type SortOrder = 'asc' | 'desc';
 export interface ContactPage {
   items: Contact[];
   pageInfo: { nextCursor: string | null; prevCursor: string | null };
-  /** `isCapped` means "at least this many". */
-  total: { count: number; isCapped: boolean };
+  /** How many contacts the search and filters match, on every page. */
+  total: { count: number };
 }
 
 export interface ContactChanges {

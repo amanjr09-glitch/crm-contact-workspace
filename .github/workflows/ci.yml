@@ -1,0 +1,73 @@
+name: CI
+
+# Every push and pull request: type check, lint, test and build both halves.
+# A push to main that passes is then deployed to Render.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  client:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: client
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+      - run: npm ci
+      - run: npm run check
+      - run: npm run build
+
+  server:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server
+    # The tests run against a real PostgreSQL, the same image and port as docker-compose.yml.
+    services:
+      db:
+        image: postgres:17
+        env:
+          POSTGRES_USER: crm
+          POSTGRES_PASSWORD: crm
+          POSTGRES_DB: crm
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U crm -d crm"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - run: npm ci
+      - run: npm run check
+      - run: npm run build
+
+  deploy:
+    # Render is not connected to this repository, so it is told to deploy through its
+    # deploy hooks. Each hook URL is a secret; while a secret is not set, that step is skipped.
+    needs: [client, server]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      API_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK_API }}
+      PAGE_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK_PAGE }}
+    steps:
+      - name: Deploy the API
+        if: env.API_HOOK != ''
+        run: curl --fail --silent --show-error "$API_HOOK"
+      - name: Deploy the page
+        if: env.PAGE_HOOK != ''
+        run: curl --fail --silent --show-error "$PAGE_HOOK"

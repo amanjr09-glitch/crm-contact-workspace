@@ -11,7 +11,7 @@ afterEach(() => {
 const page = (items: unknown[], extra: object = {}) => ({
   items,
   pageInfo: { nextCursor: null, prevCursor: null },
-  total: { count: items.length, isCapped: false },
+  total: { count: items.length },
   ...extra,
 });
 
@@ -32,15 +32,23 @@ describe('contacts list', () => {
     expect(screen.getByText('2 contacts')).toBeTruthy();
   });
 
-  it('shows a capped total as "10,000+"', async () => {
+  it('shows the exact total, however large', async () => {
     mockApi(({ url }) =>
-      isList(url)
-        ? [200, page(twoContacts, { total: { count: 10000, isCapped: true } })]
-        : undefined,
+      isList(url) ? [200, page(twoContacts, { total: { count: 48213 } })] : undefined,
     );
     renderApp('/');
 
-    expect(await screen.findByText('10,000+ contacts')).toBeTruthy();
+    expect(await screen.findByText('48,213 contacts')).toBeTruthy();
+  });
+
+  it('shows a spinner, not placeholder rows, while the first page loads', async () => {
+    mockApi(({ url }) => (isList(url) ? [200, page(twoContacts)] : undefined));
+    renderApp('/');
+
+    const loading = screen.getByRole('status', { name: 'Loading contacts' });
+    expect(loading.querySelector('.animate-spin')).toBeTruthy();
+    expect(document.querySelector('[data-slot="skeleton"]')).toBeNull();
+    expect(await screen.findByRole('link', { name: 'Priya Patel' })).toBeTruthy();
   });
 
   it('says when nothing matches and offers to clear the filters', async () => {
@@ -268,7 +276,7 @@ describe('contacts list', () => {
   });
 
   describe('the bulk bar and selecting everything that matches', () => {
-    const fortyMatch = () => page(twoContacts, { total: { count: 40, isCapped: false } });
+    const fortyMatch = () => page(twoContacts, { total: { count: 40 } });
 
     it('offers to select all matching contacts, and tags them in batches until done', async () => {
       let batches = 0;
@@ -326,19 +334,17 @@ describe('contacts list', () => {
       expect((await screen.findByRole('tooltip')).textContent).toMatch(/too risky/);
     });
 
-    it('can select everything even when the count is too large to show exactly', async () => {
+    it('can select everything when far more contacts match than are on the page', async () => {
       mockApi(({ url }) =>
-        isList(url)
-          ? [200, page(twoContacts, { total: { count: 10000, isCapped: true } })]
-          : undefined,
+        isList(url) ? [200, page(twoContacts, { total: { count: 48213 } })] : undefined,
       );
       renderApp('/');
       const user = userEvent.setup();
 
       await user.click(await screen.findByLabelText('Select Priya Patel'));
-      await user.click(screen.getByRole('button', { name: 'Select all 10,000+ contacts' }));
+      await user.click(screen.getByRole('button', { name: 'Select all 48,213 contacts' }));
 
-      expect(screen.getByText('All 10,000+ contacts selected')).toBeTruthy();
+      expect(screen.getByText('All 48,213 contacts selected')).toBeTruthy();
     });
 
     it('goes back to a page selection when a row is unticked', async () => {

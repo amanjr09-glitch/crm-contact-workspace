@@ -50,6 +50,6 @@ export interface ContactFilters {
 export interface ContactPage {
   items: Contact[];
   pageInfo: { nextCursor: string | null; prevCursor: string | null };
-  /** `isCapped` means "at least this many": we stop counting at the cap. */
-  total: { count: number; isCapped: boolean };
+  /** How many contacts the filters match, on every page. */
+  total: { count: number };
 }

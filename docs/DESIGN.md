@@ -92,10 +92,11 @@ skipped or repeated.
 
 The cost: the UI has Next and Previous, but cannot jump to page 400.
 
-### Result count is capped
+### Result count is exact
 
-Counting every match is as slow as reading every match. The API counts up to
-10,000 and then reports "10,000+".
+The API counts every match, so the list shows the true total. Counting every match
+is as slow as reading every match: with millions of rows and a broad filter, this is
+the first query to cap ("10,000+") or replace with the planner's estimate.
 
 ### Concurrent updates: optimistic locking
 
