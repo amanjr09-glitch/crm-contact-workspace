@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { pool } from '../../db/pool.js';
+import { subscribe, type ChangeEvent } from '../../shared/events.js';
 import { activityTypes, api, insertContact, insertTag, tagContact } from '../../test/helpers.js';
 
 type Item = { id: string; firstName: string; lastName: string };
@@ -34,11 +36,28 @@ describe('GET /api/contacts', () => {
     });
   });
 
-  it('returns contacts with their tags, sorted by name by default', async () => {
+  it('lists the newest contacts first when no sort is asked for', async () => {
+    const res = await api.get('/api/contacts');
+
+    // Created in March, February, January.
+    expect(names(res.body.items)).toEqual(['Bob Smith', 'Carol Jones', 'Alice Johnson']);
+  });
+
+  it('pages through the default order with cursors', async () => {
+    const first = await api.get('/api/contacts').query({ limit: 2 });
+    const second = await api
+      .get('/api/contacts')
+      .query({ limit: 2, cursor: first.body.pageInfo.nextCursor });
+
+    expect(names(first.body.items)).toEqual(['Bob Smith', 'Carol Jones']);
+    expect(names(second.body.items)).toEqual(['Alice Johnson']);
+  });
+
+  it('returns contacts with their tags', async () => {
     const vip = await insertTag('VIP');
     await tagContact(alice, vip);
 
-    const res = await api.get('/api/contacts');
+    const res = await api.get('/api/contacts').query({ sort: 'name' });
 
     expect(res.status).toBe(200);
     expect(names(res.body.items)).toEqual(['Alice Johnson', 'Bob Smith', 'Carol Jones']);
@@ -82,9 +101,38 @@ describe('GET /api/contacts', () => {
   });
 
   it('filters by company prefix, ignoring case', async () => {
-    const res = await api.get('/api/contacts').query({ company: 'acme' });
+    const res = await api.get('/api/contacts').query({ company: 'acme', sort: 'name' });
 
     expect(names(res.body.items)).toEqual(['Alice Johnson', 'Carol Jones']);
+  });
+
+  it('filters by the date a contact was created, both days included', async () => {
+    const range = await api
+      .get('/api/contacts')
+      .query({ createdFrom: '2024-02-01', createdTo: '2024-03-01' });
+    const fromOnly = await api.get('/api/contacts').query({ createdFrom: '2024-02-02' });
+    const toOnly = await api.get('/api/contacts').query({ createdTo: '2024-01-01' });
+
+    expect(names(range.body.items)).toEqual(['Bob Smith', 'Carol Jones']);
+    expect(names(fromOnly.body.items)).toEqual(['Bob Smith']);
+    expect(names(toOnly.body.items)).toEqual(['Alice Johnson']);
+  });
+
+  it('finds contacts that have no email or no phone', async () => {
+    await insertContact({ firstName: 'Dan', lastName: 'Brown', email: 'dan@acme.com' });
+
+    const noEmail = await api.get('/api/contacts').query({ noEmail: 'true', sort: 'name' });
+    const noPhone = await api.get('/api/contacts').query({ noPhone: 'true', sort: 'name' });
+
+    expect(names(noEmail.body.items)).toEqual(['Carol Jones']);
+    expect(names(noPhone.body.items)).toEqual(['Carol Jones', 'Dan Brown']);
+  });
+
+  it('rejects a date that is not a real date', async () => {
+    const res = await api.get('/api/contacts').query({ createdFrom: '2024-13-45' });
+
+    expect(res.status).toBe(400);
+    expect(res.body.error.details.fields.createdFrom).toBeDefined();
   });
 
   it('combines search, tag filter and company filter', async () => {
@@ -102,10 +150,20 @@ describe('GET /api/contacts', () => {
     ['name', 'desc', ['Carol Jones', 'Bob Smith', 'Alice Johnson']],
     ['createdAt', 'asc', ['Alice Johnson', 'Carol Jones', 'Bob Smith']],
     ['createdAt', 'desc', ['Bob Smith', 'Carol Jones', 'Alice Johnson']],
+    ['company', 'asc', ['Alice Johnson', 'Carol Jones', 'Bob Smith']],
+    ['company', 'desc', ['Bob Smith', 'Carol Jones', 'Alice Johnson']],
   ])('sorts by %s %s', async (sort, order, expected) => {
     const res = await api.get('/api/contacts').query({ sort, order });
 
     expect(names(res.body.items)).toEqual(expected);
+  });
+
+  it('puts contacts without a company first when sorting by company A to Z', async () => {
+    await insertContact({ firstName: 'Dan', lastName: 'Brown', company: null });
+
+    const res = await api.get('/api/contacts').query({ sort: 'company' });
+
+    expect(names(res.body.items)[0]).toBe('Dan Brown');
   });
 
   it.each([
@@ -140,6 +198,9 @@ describe('GET /api/contacts pagination', () => {
     ['name', 'desc'],
     ['createdAt', 'asc'],
     ['createdAt', 'desc'],
+    // No contact here has a company: paging must still work when the sort value is empty.
+    ['company', 'asc'],
+    ['company', 'desc'],
   ])('walks forward and back through %s %s without skipping or repeating', async (sort, order) => {
     const page = (cursor?: string) =>
       api.get('/api/contacts').query({ sort, order, limit: 3, ...(cursor && { cursor }) });
@@ -216,6 +277,74 @@ describe('GET /api/contacts/:id', () => {
     const res = await api.get('/api/contacts/abc');
 
     expect(res.status).toBe(400);
+  });
+});
+
+describe('POST /api/contacts', () => {
+  it('creates a contact and returns it with version 1 and no tags', async () => {
+    const res = await api.post('/api/contacts').send({
+      firstName: ' Dana ',
+      lastName: 'Lee',
+      email: 'Dana@X.io',
+      phone: '+1 (415) 555-0101',
+      company: 'Initech',
+    });
+
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({
+      firstName: 'Dana',
+      lastName: 'Lee',
+      email: 'dana@x.io',
+      phone: '+1 (415) 555-0101',
+      company: 'Initech',
+      version: 1,
+      tags: [],
+    });
+    // It is really stored: reading it back gives the same contact.
+    expect((await api.get(`/api/contacts/${res.body.id}`)).body).toEqual(res.body);
+  });
+
+  it('needs only a first and last name; blank optional fields are stored as empty', async () => {
+    const res = await api
+      .post('/api/contacts')
+      .send({ firstName: 'Dana', lastName: 'Lee', email: '  ', phone: '' });
+
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({ email: null, phone: null, company: null });
+  });
+
+  it('can be found by search straight away', async () => {
+    await api.post('/api/contacts').send({ firstName: 'Zebedee', lastName: 'Quill' });
+
+    const res = await api.get('/api/contacts').query({ q: 'zebedee' });
+
+    expect(names(res.body.items)).toEqual(['Zebedee Quill']);
+  });
+
+  it('rejects an email another contact already has, whatever its capitals', async () => {
+    await insertContact({ email: 'taken@x.io' });
+
+    const res = await api
+      .post('/api/contacts')
+      .send({ firstName: 'Dana', lastName: 'Lee', email: 'TAKEN@x.io' });
+
+    expect(res.status).toBe(409);
+    expect(res.body.error.code).toBe('EMAIL_TAKEN');
+    expect(res.body.error.details.fields.email).toBeDefined();
+  });
+
+  it.each([
+    ['a missing first name', { lastName: 'Lee' }, 'firstName'],
+    ['a blank last name', { firstName: 'Dana', lastName: '   ' }, 'lastName'],
+    ['a malformed email', { firstName: 'Dana', lastName: 'Lee', email: 'nope' }, 'email'],
+    ['a phone with too few digits', { firstName: 'Dana', lastName: 'Lee', phone: '12' }, 'phone'],
+    ['a field that does not exist', { firstName: 'Dana', lastName: 'Lee', role: 'x' }, '_'],
+  ])('rejects %s', async (_label, body, field) => {
+    const res = await api.post('/api/contacts').send(body);
+
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('VALIDATION_ERROR');
+    expect(res.body.error.details.fields[field]).toBeDefined();
   });
 });
 
@@ -377,5 +506,190 @@ describe('PATCH /api/contacts/:id', () => {
     const res = await api.patch('/api/contacts/999').send({ version: 1, firstName: 'X' });
 
     expect(res.status).toBe(404);
+  });
+});
+
+describe('GET /api/companies', () => {
+  it('lists each company once, in order, ignoring capitals and contacts without one', async () => {
+    await insertContact({ company: 'Globex' });
+    await insertContact({ company: 'Acme Corp' });
+    await insertContact({ company: 'acme corp' });
+    await insertContact({ company: 'Initech' });
+    await insertContact({ company: null });
+
+    const res = await api.get('/api/companies');
+
+    expect(res.status).toBe(200);
+    expect(res.body.items.map((name: string) => name.toLowerCase())).toEqual([
+      'acme corp',
+      'globex',
+      'initech',
+    ]);
+  });
+
+  it('returns an empty list when no contact has a company', async () => {
+    await insertContact({ company: null });
+
+    expect((await api.get('/api/companies')).body.items).toEqual([]);
+  });
+});
+
+describe('GET /api/contacts/export', () => {
+  beforeEach(async () => {
+    const vip = await insertTag('VIP');
+    const lead = await insertTag('Lead');
+    const ann = await insertContact({
+      firstName: 'Ann',
+      lastName: 'Lee',
+      email: 'ann@acme.com',
+      phone: '+1 415 555 0101',
+      company: 'Acme, Inc.',
+      createdAt: '2024-01-02T10:00:00Z',
+    });
+    await tagContact(ann, vip);
+    await tagContact(ann, lead);
+    await insertContact({
+      firstName: 'Ben',
+      lastName: 'Say "hi"',
+      company: '=SUM(A1)',
+      createdAt: '2024-02-03T10:00:00Z',
+    });
+  });
+
+  it('returns the matching contacts as a CSV file, sorted by name', async () => {
+    const res = await api.get('/api/contacts/export');
+
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toContain('text/csv');
+    expect(res.headers['content-disposition']).toContain('attachment');
+    expect(res.text.split('\r\n')).toEqual([
+      'First name,Last name,Email,Phone,Company,Tags,Created',
+      // A comma inside a value is quoted; two tags are joined with "; ".
+      'Ann,Lee,ann@acme.com,+1 415 555 0101,"Acme, Inc.",Lead; VIP,2024-01-02',
+      // A quote inside a value is doubled. A value a spreadsheet would run as a formula
+      // gets a leading apostrophe, so it is shown as text.
+      `Ben,"Say ""hi""",,,'=SUM(A1),,2024-02-03`,
+      '',
+    ]);
+  });
+
+  it('applies the same filters as the list', async () => {
+    const res = await api.get('/api/contacts/export').query({ q: 'ben' });
+
+    expect(res.text.split('\r\n')).toHaveLength(3);
+    expect(res.text).toContain('Ben');
+    expect(res.text).not.toContain('Ann');
+  });
+
+  it('exports every match, however many batches that takes', async () => {
+    // The test configuration sets the batch size to 5. Twelve contacts exist here.
+    for (let i = 0; i < 10; i++) await insertContact({ firstName: `Person${i}` });
+
+    const res = await api.get('/api/contacts/export');
+    const lines = res.text.trimEnd().split('\r\n');
+
+    expect(res.status).toBe(200);
+    expect(lines).toHaveLength(13); // the header and twelve contacts
+    expect(new Set(lines).size).toBe(13); // none repeated
+  });
+});
+
+describe('profile pictures', () => {
+  it('returns the picture address when a contact has one, and null when not', async () => {
+    const withPicture = await insertContact({ firstName: 'Ann' });
+    const without = await insertContact({ firstName: 'Ben' });
+    await pool.query('UPDATE contacts SET avatar_url = $1 WHERE id = $2', [
+      'https://example.test/ann.svg',
+      withPicture,
+    ]);
+
+    expect((await api.get(`/api/contacts/${withPicture}`)).body.avatarUrl).toBe(
+      'https://example.test/ann.svg',
+    );
+    expect((await api.get(`/api/contacts/${without}`)).body.avatarUrl).toBeNull();
+  });
+});
+
+describe('POST /api/contacts/import', () => {
+  const importRows = (contacts: unknown[]) => api.post('/api/contacts/import').send({ contacts });
+
+  it('creates every valid row, with its tags', async () => {
+    const res = await importRows([
+      {
+        firstName: 'Ann',
+        lastName: 'Lee',
+        email: 'Ann@X.io',
+        company: 'Acme',
+        tags: ['VIP', 'Lead'],
+      },
+      { firstName: 'Ben', lastName: 'Ray', phone: '+1 415 555 0101', tags: ['vip'] },
+    ]);
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ created: 2, duplicates: [], invalid: [] });
+
+    const list = await api.get('/api/contacts').query({ sort: 'name' });
+    expect(names(list.body.items)).toEqual(['Ann Lee', 'Ben Ray']);
+    expect(list.body.items[0]).toMatchObject({ email: 'ann@x.io', company: 'Acme' });
+    expect(list.body.items[0].tags.map((tag: { name: string }) => tag.name)).toEqual([
+      'Lead',
+      'VIP',
+    ]);
+    // "vip" is the same tag as "VIP", and its count covers both contacts.
+    const tags = (await api.get('/api/tags')).body.items;
+    expect(tags).toEqual([
+      { id: expect.any(String), name: 'Lead', contactCount: 1 },
+      { id: expect.any(String), name: 'VIP', contactCount: 2 },
+    ]);
+  });
+
+  it('skips a row whose email is already used, in the database or earlier in the file', async () => {
+    await insertContact({ email: 'taken@x.io' });
+
+    const res = await importRows([
+      { firstName: 'Ann', lastName: 'Lee', email: 'TAKEN@x.io' },
+      { firstName: 'Ben', lastName: 'Ray', email: 'new@x.io' },
+      { firstName: 'Cy', lastName: 'Fox', email: 'new@x.io' },
+    ]);
+
+    // Positions count from 0, in the order the rows were sent.
+    expect(res.body).toEqual({ created: 1, duplicates: [0, 2], invalid: [] });
+  });
+
+  it('imports the good rows and reports the bad ones, saying what is wrong with each', async () => {
+    const res = await importRows([
+      { firstName: 'Ann', lastName: 'Lee' },
+      { firstName: '', lastName: 'Ray', email: 'nope' },
+      { firstName: 'Cy', lastName: 'Fox', phone: '12' },
+    ]);
+
+    expect(res.body.created).toBe(1);
+    expect(res.body.invalid).toEqual([
+      {
+        index: 1,
+        fields: { firstName: 'First name is required', email: 'Enter a valid email address' },
+      },
+      { index: 2, fields: { phone: 'Phone must have 7 to 15 digits' } },
+    ]);
+  });
+
+  it('announces the import as one bulk change', async () => {
+    const events: ChangeEvent[] = [];
+    const unsubscribe = subscribe((event) => events.push(event));
+
+    await importRows([{ firstName: 'Ann', lastName: 'Lee' }]);
+    unsubscribe();
+
+    expect(events).toEqual([{ type: 'bulk' }]);
+  });
+
+  it.each([
+    ['no rows', { contacts: [] }],
+    ['more than 500 rows', { contacts: Array.from({ length: 501 }, () => ({})) }],
+    ['a body without rows', {}],
+  ])('rejects %s', async (_label, body) => {
+    const res = await api.post('/api/contacts/import').send(body);
+
+    expect(res.status).toBe(400);
   });
 });

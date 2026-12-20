@@ -2,8 +2,9 @@ import cors from 'cors';
 import express from 'express';
 import { env } from './config/env.js';
 import { pool } from './db/pool.js';
-import { activityRouter } from './modules/activity/activity.routes.js';
-import { contactsRouter } from './modules/contacts/contacts.routes.js';
+import { eventsRouter } from './shared/events.routes.js';
+import { activityRouter, workspaceActivityRouter } from './modules/activity/activity.routes.js';
+import { companiesRouter, contactsRouter } from './modules/contacts/contacts.routes.js';
 import { contactTagsRouter, tagsRouter } from './modules/tags/tags.routes.js';
 import { errorHandler, notFoundHandler } from './shared/error-handler.js';
 
@@ -21,8 +22,11 @@ export function createApp() {
   // contactTagsRouter goes first so "/contacts/bulk/tags" is not read as a contact id.
   app.use('/api/contacts', contactTagsRouter);
   app.use('/api/contacts', activityRouter);
+  app.use('/api/activity', workspaceActivityRouter);
   app.use('/api/contacts', contactsRouter);
   app.use('/api/tags', tagsRouter);
+  app.use('/api/events', eventsRouter);
+  app.use('/api/companies', companiesRouter);
 
   app.use(notFoundHandler);
   app.use(errorHandler);

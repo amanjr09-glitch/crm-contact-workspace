@@ -1,6 +1,7 @@
 import request from 'supertest';
 import { createApp } from '../app.js';
 import { pool } from '../db/pool.js';
+import { attach } from '../modules/tags/tags.repository.js';
 
 /** Makes real HTTP requests against the Express app. */
 export const api = request(createApp());
@@ -44,11 +45,9 @@ export async function insertTag(name: string): Promise<string> {
   return result.rows[0]!.id;
 }
 
+/** Uses the real repository function, so the tag's contact count stays correct. */
 export async function tagContact(contactId: string, tagId: string) {
-  await pool.query('INSERT INTO contact_tags (contact_id, tag_id) VALUES ($1, $2)', [
-    contactId,
-    tagId,
-  ]);
+  await attach(pool, [contactId], tagId);
 }
 
 /** Activity types for a contact, newest first, read through the API. */

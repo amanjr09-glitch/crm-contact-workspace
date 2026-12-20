@@ -10,6 +10,7 @@ const COLUMNS = `
   c.email,
   c.phone,
   c.company,
+  c.avatar_url AS "avatarUrl",
   c.version,
   c.created_at AS "createdAt",
   c.updated_at AS "updatedAt"`;
@@ -21,8 +22,12 @@ const COLUMNS = `
  *   cast   - how to turn the cursor text back into the column's type.
  * created_at is written with microseconds so a cursor never lands "between" two rows.
  */
+/** Must match the expression of the index contacts_sort_company_idx exactly. */
+const COMPANY_KEY = `(coalesce(lower(c.company), '') COLLATE "C")`;
+
 const SORTS: Record<SortField, { column: string; key: string; cast: string }> = {
   name: { column: 'c.sort_name', key: 'c.sort_name', cast: 'text' },
+  company: { column: COMPANY_KEY, key: COMPANY_KEY, cast: 'text' },
   createdAt: {
     column: 'c.created_at',
     key: `to_char(c.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
@@ -104,6 +109,111 @@ export async function countMatches(db: Db, filters: ContactFilters, cap: number)
   return result.rows[0]!.count;
 }
 
+/** The ids of the contacts that match, at most `limit` of them. */
+export async function findMatchingIds(
+  db: Db,
+  filters: ContactFilters,
+  limit: number,
+): Promise<string[]> {
+  const { clauses, params } = buildWhere(filters);
+  params.push(limit);
+  const result = await db.query<{ id: string }>(
+    `SELECT c.id FROM contacts c ${toWhereSql(clauses)} LIMIT $${params.length}`,
+    params,
+  );
+  return result.rows.map((row) => row.id);
+}
+
+export interface ExportRow {
+  firstName: string;
+  lastName: string;
+  email: string | null;
+  phone: string | null;
+  company: string | null;
+  /** All of the contact's tags in one text, for example "Lead; VIP". */
+  tags: string | null;
+  /** The day it was created, as "2026-01-31". */
+  created: string;
+}
+
+/**
+ * One batch of the export: the matching contacts with their tags, sorted by name.
+ * `after` is the last row of the previous batch, so each batch starts where the last
+ * one ended (the same keyset idea as the list's cursor), however long the export is.
+ */
+export async function findForExport(
+  db: Db,
+  filters: ContactFilters,
+  after: { sortName: string; id: string } | null,
+  limit: number,
+): Promise<Array<ExportRow & { sortName: string; id: string }>> {
+  const { clauses, params } = buildWhere(filters);
+  if (after) {
+    params.push(after.sortName, after.id);
+    clauses.push(`(c.sort_name, c.id) > ($${params.length - 1}::text, $${params.length}::bigint)`);
+  }
+  params.push(limit);
+  const result = await db.query<ExportRow & { sortName: string; id: string }>(
+    `SELECT c.id, c.sort_name AS "sortName",
+            c.first_name AS "firstName", c.last_name AS "lastName", c.email, c.phone, c.company,
+            to_char(c.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS created,
+            (SELECT string_agg(t.name, '; ' ORDER BY lower(t.name))
+             FROM contact_tags ct JOIN tags t ON t.id = ct.tag_id
+             WHERE ct.contact_id = c.id) AS tags
+     FROM contacts c
+     ${toWhereSql(clauses)}
+     ORDER BY c.sort_name, c.id
+     LIMIT $${params.length}`,
+    params,
+  );
+  return result.rows;
+}
+
+/** Adds a contact. Missing optional fields are stored as NULL. Returns the new row. */
+export async function insert(
+  db: Db,
+  contact: { firstName: string; lastName: string } & ContactChanges,
+): Promise<ContactRecord> {
+  const result = await db.query<ContactRecord>(
+    `INSERT INTO contacts AS c (first_name, last_name, email, phone, company)
+     VALUES ($1, $2, $3, $4, $5)
+     RETURNING ${COLUMNS}`,
+    [
+      contact.firstName,
+      contact.lastName,
+      contact.email ?? null,
+      contact.phone ?? null,
+      contact.company ?? null,
+    ],
+  );
+  return result.rows[0]!;
+}
+
+/**
+ * Adds a contact unless its email is already used. Returns the new id, or null when the
+ * row was skipped. ON CONFLICT DO NOTHING lets the database decide, so a duplicate does
+ * not abort the transaction the rest of the import is running in.
+ */
+export async function insertIfNew(
+  db: Db,
+  contact: { firstName: string; lastName: string } & ContactChanges,
+): Promise<string | null> {
+  const result = await db.query<{ id: string }>(
+    `INSERT INTO contacts (first_name, last_name, email, phone, company)
+     VALUES ($1, $2, $3, $4, $5)
+     ON CONFLICT (email) DO NOTHING
+     RETURNING id`,
+    [
+      contact.firstName,
+      contact.lastName,
+      contact.email ?? null,
+      contact.phone ?? null,
+      contact.company ?? null,
+    ],
+  );
+  return result.rows[0]?.id ?? null;
+}
+
 const COLUMN_OF = {
   firstName: 'first_name',
   lastName: 'last_name',
@@ -174,7 +284,56 @@ function buildWhere(filters: ContactFilters): { clauses: string[]; params: unkno
     clauses.push(`lower(c.company) LIKE ${param(`${escapeLike(filters.company.toLowerCase())}%`)}`);
   }
 
+  // Created between two days. "< the day after createdTo" includes the whole last day.
+  if (filters.createdFrom) clauses.push(`c.created_at >= ${param(filters.createdFrom)}::date`);
+  if (filters.createdTo) clauses.push(`c.created_at < ${param(filters.createdTo)}::date + 1`);
+
+  // Used when tagging everyone in batches: skip the contacts that already have the tag.
+  if (filters.withoutTagId) {
+    clauses.push(
+      `NOT EXISTS (SELECT 1 FROM contact_tags ct
+                   WHERE ct.contact_id = c.id AND ct.tag_id = ${param(filters.withoutTagId)})`,
+    );
+  }
+
+  // Contacts with a missing detail, for finding records that need cleaning up.
+  if (filters.noEmail) clauses.push('c.email IS NULL');
+  if (filters.noPhone) clauses.push('c.phone IS NULL');
+
   return { clauses, params };
+}
+
+/**
+ * Every company name once, in order, for the filter's pick list.
+ *
+ * A plain SELECT DISTINCT would read every contact (a million rows for a few dozen
+ * names). This walks the company index instead: take the first name, then jump straight
+ * to the first name after it, and so on, until there is none. That is one small index
+ * lookup per company. "~<~" and "~>~" are the "before" and "after" of the index
+ * contacts_company_idx.
+ */
+export async function findCompanies(db: Db, limit: number): Promise<string[]> {
+  const result = await db.query<{ name: string }>(
+    `WITH RECURSIVE walk AS (
+       (SELECT lower(company) AS key, company AS name
+        FROM contacts
+        ORDER BY lower(company) USING ~<~
+        LIMIT 1)
+       UNION ALL
+       SELECT next.key, next.name
+       FROM walk
+       CROSS JOIN LATERAL (
+         SELECT lower(c.company) AS key, c.company AS name
+         FROM contacts c
+         WHERE lower(c.company) ~>~ walk.key
+         ORDER BY lower(c.company) USING ~<~
+         LIMIT 1
+       ) next
+     )
+     SELECT name FROM walk WHERE name IS NOT NULL LIMIT $1`,
+    [limit],
+  );
+  return result.rows.map((row) => row.name);
 }
 
 const toWhereSql = (clauses: string[]) => (clauses.length ? `WHERE ${clauses.join(' AND ')}` : '');

@@ -1,9 +1,18 @@
+import { env } from '../../config/env.js';
 import { pool, withTransaction, type Db } from '../../db/pool.js';
-import { AppError, isUniqueViolation, notFound } from '../../shared/errors.js';
+import { toCsv } from '../../shared/csv.js';
+import { AppError, fieldErrors, isUniqueViolation, notFound } from '../../shared/errors.js';
+import { publish } from '../../shared/events.js';
 import { recordActivity } from '../activity/activity.repository.js';
 import * as tagsRepository from '../tags/tags.repository.js';
 import * as contactsRepository from './contacts.repository.js';
-import type { ListQuery, UpdateContactInput } from './contacts.schemas.js';
+import {
+  importRowSchema,
+  type ContactFilterInput,
+  CreateContactInput,
+  ListQuery,
+  UpdateContactInput,
+} from './contacts.schemas.js';
 import type { Contact, ContactChanges, ContactPage, ContactRecord } from './contacts.types.js';
 import { decodeCursor, encodeCursor } from './cursor.js';
 
@@ -11,8 +20,13 @@ import { decodeCursor, encodeCursor } from './cursor.js';
 const COUNT_CAP = 10_000;
 
 export async function listContacts(query: ListQuery): Promise<ContactPage> {
-  const { sort, order, limit } = query;
-  const filters = { q: query.q, tagId: query.tagId, company: query.company };
+  const { limit } = query;
+  // With no sort asked for, the newest contacts come first: that is what someone opening
+  // the list most often wants, and it is served by the (created_at, id) index.
+  const sort = query.sort ?? 'createdAt';
+  const order = query.sort ? query.order : 'desc';
+  const { q, tagId, company, createdFrom, createdTo, noEmail, noPhone } = query;
+  const filters = { q, tagId, company, createdFrom, createdTo, noEmail, noPhone };
   const cursor = query.cursor ? decodeCursor(query.cursor, sort) : null;
 
   // Going back a page = read the index in the opposite direction, then flip the rows.
@@ -68,6 +82,28 @@ export async function getContact(id: string, db: Db = pool): Promise<Contact> {
   return contact!;
 }
 
+/** The only unique column is the email, so a unique violation always means this. */
+const emailTaken = () =>
+  new AppError(409, 'EMAIL_TAKEN', 'Another contact already uses this email.', {
+    fields: { email: 'Another contact already uses this email' },
+  });
+
+/**
+ * Adds a contact. Like on update, the database's UNIQUE constraint decides whether the
+ * email is free, so two requests arriving together cannot both win.
+ */
+export async function createContact(input: CreateContactInput): Promise<Contact> {
+  try {
+    const record = await contactsRepository.insert(pool, input);
+    publish({ type: 'contact', id: record.id });
+    // A new contact has no tags yet.
+    return { ...record, tags: [] };
+  } catch (error) {
+    if (isUniqueViolation(error)) throw emailTaken();
+    throw error;
+  }
+}
+
 /**
  * Updates a contact using optimistic locking.
  *
@@ -76,8 +112,9 @@ export async function getContact(id: string, db: Db = pool): Promise<Contact> {
  */
 export async function updateContact(id: string, input: UpdateContactInput): Promise<Contact> {
   const { version, ...requested } = input;
+  let changed = false;
 
-  return withTransaction(async (tx) => {
+  const contact = await withTransaction(async (tx) => {
     // Lock the row so two saves of the same contact run one after the other.
     const current = await contactsRepository.findById(tx, id, { lock: true });
     if (!current) throw notFound('Contact');
@@ -106,18 +143,19 @@ export async function updateContact(id: string, input: UpdateContactInput): Prom
       await contactsRepository.update(tx, id, version, changes);
     } catch (error) {
       // The database's UNIQUE constraint is the real guard: it also holds under concurrency.
-      if (isUniqueViolation(error)) {
-        throw new AppError(409, 'EMAIL_TAKEN', 'Another contact already uses this email.', {
-          fields: { email: 'Another contact already uses this email' },
-        });
-      }
+      if (isUniqueViolation(error)) throw emailTaken();
       throw error;
     }
 
     // Same transaction: the history can never disagree with the data.
     await recordActivity(tx, [id], 'CONTACT_UPDATED', { changes: diff });
+    changed = true;
     return getContact(id, tx);
   });
+
+  // Announced after the transaction has committed, so listeners that reload see the new data.
+  if (changed) publish({ type: 'contact', id });
+  return contact;
 }
 
 /** Loads the tags for a whole page of contacts with one query, instead of one query per row. */
@@ -127,4 +165,91 @@ async function attachTags(db: Db, records: ContactRecord[]): Promise<Contact[]> 
     records.map((record) => record.id),
   );
   return records.map((record) => ({ ...record, tags: tagsByContact.get(record.id) ?? [] }));
+}
+
+/** Company names for the filter's pick list. 200 is far more than a pick list can use. */
+export const listCompanies = (): Promise<string[]> => contactsRepository.findCompanies(pool, 200);
+
+/**
+ * Everything that matches the filters, as CSV text, produced one batch at a time.
+ * The caller writes each piece to the response as it arrives, so the server never
+ * holds the whole file in memory, whether it is 10 contacts or a million.
+ */
+export async function* exportContacts(filters: ContactFilterInput): AsyncGenerator<string> {
+  yield toCsv([['First name', 'Last name', 'Email', 'Phone', 'Company', 'Tags', 'Created']]);
+
+  let after: { sortName: string; id: string } | null = null;
+  for (;;) {
+    const rows = await contactsRepository.findForExport(pool, filters, after, env.BULK_BATCH_SIZE);
+    if (rows.length === 0) return;
+    yield toCsv(
+      rows.map((row) => [
+        row.firstName,
+        row.lastName,
+        row.email,
+        row.phone,
+        row.company,
+        row.tags,
+        row.created,
+      ]),
+    );
+    // A short batch was the last one.
+    if (rows.length < env.BULK_BATCH_SIZE) return;
+    after = rows.at(-1)!;
+  }
+}
+
+export interface ImportResult {
+  created: number;
+  /** Positions (from 0) of the rows skipped because their email is already used. */
+  duplicates: number[];
+  /** Rows that were not valid, with what is wrong in each field. */
+  invalid: { index: number; fields: Record<string, string> }[];
+}
+
+/**
+ * Imports a batch of contacts. Each row is judged on its own: valid new rows are created
+ * (with their tags), a row whose email is already used is skipped, and an invalid row is
+ * reported with the reason. One bad row never stops the others.
+ *
+ * ponytail: one INSERT per row (500 small statements in one transaction). If imports get
+ * large, send each batch as a single INSERT ... SELECT FROM unnest(...).
+ */
+export async function importContacts(rows: unknown[]): Promise<ImportResult> {
+  const result: ImportResult = { created: 0, duplicates: [], invalid: [] };
+
+  await withTransaction(async (tx) => {
+    // Which new contacts get which tag, collected so each tag is attached in one statement.
+    // Keyed by the lower-case name, because "vip" and "VIP" are the same tag; the name is
+    // kept as it was first written.
+    const byTag = new Map<string, { name: string; contactIds: string[] }>();
+
+    for (const [index, raw] of rows.entries()) {
+      const parsed = importRowSchema.safeParse(raw);
+      if (!parsed.success) {
+        result.invalid.push({ index, fields: fieldErrors(parsed.error) });
+        continue;
+      }
+      const { tags = [], ...contact } = parsed.data;
+      const id = await contactsRepository.insertIfNew(tx, contact);
+      if (!id) {
+        result.duplicates.push(index);
+        continue;
+      }
+      result.created += 1;
+      for (const name of tags) {
+        const entry = byTag.get(name.toLowerCase()) ?? { name, contactIds: [] };
+        entry.contactIds.push(id);
+        byTag.set(name.toLowerCase(), entry);
+      }
+    }
+
+    for (const { name, contactIds } of byTag.values()) {
+      const tag = await tagsRepository.findOrCreate(tx, name);
+      await tagsRepository.attach(tx, contactIds, tag.id);
+    }
+  });
+
+  if (result.created > 0) publish({ type: 'bulk' });
+  return result;
 }

@@ -1,8 +1,11 @@
 import type { Db } from '../../db/pool.js';
-import type { Tag } from '../contacts/contacts.types.js';
+import type { Tag, TagWithCount } from '../contacts/contacts.types.js';
 
-export async function findAll(db: Db): Promise<Tag[]> {
-  const result = await db.query<Tag>('SELECT id, name FROM tags ORDER BY lower(name)');
+/** Every tag with the number of contacts that have it (a stored counter, see migration 002). */
+export async function findAll(db: Db): Promise<TagWithCount[]> {
+  const result = await db.query<TagWithCount>(
+    'SELECT id, name, contact_count AS "contactCount" FROM tags ORDER BY lower(name)',
+  );
   return result.rows;
 }
 
@@ -51,23 +54,37 @@ export async function findByContactIds(db: Db, contactIds: string[]): Promise<Ma
  * Gives the tag to every listed contact in one statement.
  * Ids that do not exist are skipped by the SELECT, and contacts that already have the tag
  * are skipped by ON CONFLICT. Returns the ids of the contacts that actually gained it.
+ * The same statement adds that number to the tag's contact_count.
  */
 export async function attach(db: Db, contactIds: string[], tagId: string): Promise<string[]> {
   const result = await db.query<{ contactId: string }>(
-    `INSERT INTO contact_tags (contact_id, tag_id)
-     SELECT c.id, $2 FROM contacts c WHERE c.id = ANY($1::bigint[])
-     ON CONFLICT DO NOTHING
-     RETURNING contact_id AS "contactId"`,
+    `WITH added AS (
+       INSERT INTO contact_tags (contact_id, tag_id)
+       SELECT c.id, $2 FROM contacts c WHERE c.id = ANY($1::bigint[])
+       ON CONFLICT DO NOTHING
+       RETURNING contact_id
+     ), counted AS (
+       UPDATE tags SET contact_count = contact_count + (SELECT count(*) FROM added)
+       WHERE id = $2
+     )
+     SELECT contact_id AS "contactId" FROM added`,
     [contactIds, tagId],
   );
   return result.rows.map((row) => row.contactId);
 }
 
-/** Returns true if the contact had the tag. */
+/** Returns true if the contact had the tag. Lowers the tag's contact_count in the same statement. */
 export async function detach(db: Db, contactId: string, tagId: string): Promise<boolean> {
-  const result = await db.query('DELETE FROM contact_tags WHERE contact_id = $1 AND tag_id = $2', [
-    contactId,
-    tagId,
-  ]);
+  const result = await db.query(
+    `WITH removed AS (
+       DELETE FROM contact_tags WHERE contact_id = $1 AND tag_id = $2
+       RETURNING contact_id
+     ), counted AS (
+       UPDATE tags SET contact_count = contact_count - (SELECT count(*) FROM removed)
+       WHERE id = $2
+     )
+     SELECT contact_id FROM removed`,
+    [contactId, tagId],
+  );
   return result.rowCount === 1;
 }

@@ -6,6 +6,22 @@
     <title>CRM Contact Workspace</title>
   </head>
   <body>
+    <script>
+      // Set dark mode before the page paints, so it never flashes light first.
+      // The same rule lives in src/lib/theme.ts (pickTheme).
+      const saved = localStorage.getItem('theme');
+      const dark = saved ? saved === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+      document.documentElement.classList.toggle('dark', dark);
+    </script>
+    <!--
+      Design direction (chosen by the owner, recorded in PRODUCT.md): the familiar modern SaaS CRM.
+      THESIS: a working tool for a sales rep that looks like a finished product.
+      OWN-WORLD: shadcn/ui's neutral palette (black, white, greys), Geist type, lucide icons;
+      colour appears only in tag dots, status and each contact's banner.
+      STORY: find a contact, open it, fix it, tag it, see what changed.
+      FIRST VIEWPORT: sidebar; page title with description and primary action; one card with
+      search, filters and columns above the contact table, paging at its foot.
+    -->
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

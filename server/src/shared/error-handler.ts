@@ -1,6 +1,6 @@
 import type { ErrorRequestHandler, RequestHandler } from 'express';
 import { ZodError } from 'zod';
-import { AppError } from './errors.js';
+import { AppError, fieldErrors } from './errors.js';
 
 export const notFoundHandler: RequestHandler = (req, res) => {
   res.status(404).json({
@@ -18,12 +18,7 @@ export const errorHandler: ErrorRequestHandler = (error, _req, res, _next) => {
   }
 
   if (error instanceof ZodError) {
-    // { fields: { email: "Enter a valid email address" } } so the UI can mark each input.
-    const fields: Record<string, string> = {};
-    for (const issue of error.issues) {
-      const key = issue.path.join('.') || '_';
-      fields[key] ??= issue.message;
-    }
+    const fields = fieldErrors(error);
     res.status(400).json({
       error: {
         code: 'VALIDATION_ERROR',

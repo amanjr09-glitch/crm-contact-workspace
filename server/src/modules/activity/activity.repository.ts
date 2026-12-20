@@ -44,3 +44,31 @@ export async function findRecentActivity(
   );
   return result.rows;
 }
+
+/** An activity with the name of the contact it happened to, for the workspace-wide feed. */
+export interface ActivityWithContact extends Activity {
+  contactName: string;
+}
+
+/**
+ * The newest changes across every contact. Ids only grow, so "newest first" is the
+ * primary key read backwards, and "older than this one" (`before`) is a jump into that
+ * same index: every page costs the same however many rows the table holds.
+ */
+export async function findWorkspaceActivity(
+  db: Db,
+  before: string | undefined,
+  limit: number,
+): Promise<ActivityWithContact[]> {
+  const result = await db.query(
+    `SELECT a.id, a.contact_id AS "contactId", a.type, a.details, a.created_at AS "createdAt",
+            c.first_name || ' ' || c.last_name AS "contactName"
+     FROM activities a
+     JOIN contacts c ON c.id = a.contact_id
+     WHERE $1::bigint IS NULL OR a.id < $1
+     ORDER BY a.id DESC
+     LIMIT $2`,
+    [before ?? null, limit],
+  );
+  return result.rows;
+}

@@ -11,7 +11,9 @@ contacts.
 
 ## Not in scope
 
-- Creating or deleting contacts (the brief only asks for browse, view, update).
+- Deleting contacts (the brief only asks for browse, view, update). Adding a contact was
+  included later so the list is not read-only; it writes no activity entry, because the
+  brief defines only three activity types.
 - Authentication and multiple accounts (see "Scale" in the README).
 - Selecting "all contacts matching this filter" for a bulk action.
 
@@ -122,11 +124,17 @@ All errors use one shape: `{ "error": { "code", "message", "details" } }`.
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| GET | `/api/contacts` | List. Query: `q`, `tag`, `company`, `sort`, `order`, `limit`, `cursor` |
+| GET | `/api/contacts` | List. Query: `q`, `tagId`, `company`, `createdFrom`, `createdTo`, `noEmail`, `noPhone`, `sort`, `order`, `limit`, `cursor` |
+| POST | `/api/contacts` | Add a contact. Only the names are required |
+| POST | `/api/contacts/import` | Add up to 500 contacts, each judged on its own |
+| GET | `/api/contacts/export` | The matching contacts as a CSV file, streamed |
+| GET | `/api/activity` | Every contact's changes, newest first, paged with `before` |
+| GET | `/api/events` | Live stream of changes (Server-Sent Events) |
 | GET | `/api/contacts/:id` | One contact with its tags |
 | PATCH | `/api/contacts/:id` | Update fields. Body must include `version` |
 | GET | `/api/contacts/:id/activity` | Recent activity |
 | POST | `/api/contacts/:id/tags` | Add a tag by name (created if new) |
 | DELETE | `/api/contacts/:id/tags/:tagId` | Remove a tag |
 | POST | `/api/contacts/bulk/tags` | Assign one tag to up to 1,000 contacts |
-| GET | `/api/tags` | All tags |
+| GET | `/api/tags` | All tags, each with its contact count |
+| GET | `/api/companies` | Every company name once, for the filter's pick list |

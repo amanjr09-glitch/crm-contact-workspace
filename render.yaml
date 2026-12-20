@@ -1,0 +1,18 @@
+# Render blueprint for the API. The database is on Supabase, so DATABASE_URL is typed into
+# Render's dashboard (sync: false keeps the secret out of this file).
+services:
+  - type: web
+    name: crm-contact-workspace-api
+    runtime: node
+    plan: free
+    rootDir: server
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: CORS_ORIGIN
+        value: https://highlevel.vaibhav.com

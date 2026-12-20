@@ -3,6 +3,11 @@ export interface Tag {
   name: string;
 }
 
+/** A tag in the tag list, with how many contacts carry it. */
+export interface TagWithCount extends Tag {
+  contactCount: number;
+}
+
 /** A row of the contacts table, in the shape the API returns it. */
 export interface ContactRecord {
   id: string;
@@ -11,6 +16,8 @@ export interface ContactRecord {
   email: string | null;
   phone: string | null;
   company: string | null;
+  /** The address of a profile picture, or null to show initials. */
+  avatarUrl: string | null;
   version: number;
   createdAt: Date;
   updatedAt: Date;
@@ -25,12 +32,19 @@ export type ContactChanges = Partial<
   Pick<ContactRecord, 'firstName' | 'lastName' | 'email' | 'phone' | 'company'>
 >;
 
-export type SortField = 'name' | 'createdAt';
+export type SortField = 'name' | 'createdAt' | 'company';
 
 export interface ContactFilters {
   q?: string;
   tagId?: string;
   company?: string;
+  /** Days as "2026-01-31", both included. */
+  createdFrom?: string;
+  createdTo?: string;
+  noEmail?: boolean;
+  noPhone?: boolean;
+  /** Only contacts that do not have this tag yet. Used when tagging in batches. */
+  withoutTagId?: string;
 }
 
 export interface ContactPage {

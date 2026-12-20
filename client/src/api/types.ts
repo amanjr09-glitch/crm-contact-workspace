@@ -5,6 +5,11 @@ export interface Tag {
   name: string;
 }
 
+/** A tag in the tag list, with how many contacts carry it. */
+export interface TagWithCount extends Tag {
+  contactCount: number;
+}
+
 export interface Contact {
   id: string;
   firstName: string;
@@ -12,6 +17,8 @@ export interface Contact {
   email: string | null;
   phone: string | null;
   company: string | null;
+  /** The address of a profile picture, or null to show initials. */
+  avatarUrl: string | null;
   tags: Tag[];
   /** Sent back with every edit so the server can detect a stale form. */
   version: number;
@@ -19,7 +26,7 @@ export interface Contact {
   updatedAt: string;
 }
 
-export type SortField = 'name' | 'createdAt';
+export type SortField = 'name' | 'createdAt' | 'company';
 export type SortOrder = 'asc' | 'desc';
 
 export interface ContactPage {
@@ -35,6 +42,40 @@ export interface ContactChanges {
   email?: string | null;
   phone?: string | null;
   company?: string | null;
+}
+
+/** What the server needs to create a contact. Everything but the names is optional. */
+export interface NewContact {
+  firstName: string;
+  lastName: string;
+  email?: string;
+  phone?: string;
+  company?: string;
+}
+
+/** One contact of an import: a new contact, optionally with the names of its tags. */
+export interface ImportContact extends NewContact {
+  tags?: string[];
+}
+
+/** What the server did with one batch of an import. Positions count from 0. */
+export interface ImportResult {
+  created: number;
+  /** Rows skipped because their email is already used. */
+  duplicates: number[];
+  /** Rows the server did not accept, with the reason per field. */
+  invalid: { index: number; fields: Record<string, string> }[];
+}
+
+/** One entry of the workspace-wide feed: an activity plus the name of its contact. */
+export interface WorkspaceActivity extends Activity {
+  contactName: string;
+}
+
+/** A page of the feed. `nextBefore` asks for the page of older entries; null at the end. */
+export interface WorkspaceActivityPage {
+  items: WorkspaceActivity[];
+  nextBefore: string | null;
 }
 
 export type ActivityType = 'CONTACT_UPDATED' | 'TAG_ADDED' | 'TAG_REMOVED';
@@ -58,4 +99,6 @@ export interface BulkTagResult {
   added: number;
   alreadyTagged: number;
   notFound: string[];
+  /** Only when tagging "everything that matches": true while more batches remain. */
+  hasMore?: boolean;
 }

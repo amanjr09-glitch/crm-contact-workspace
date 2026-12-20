@@ -1,5 +1,7 @@
+import { getSimulator } from '../lib/simulatorSettings';
+
 /** Empty in development (Vite proxies /api). In production it is the backend's URL. */
-const BASE_URL = import.meta.env.VITE_API_URL ?? '';
+export const BASE_URL = import.meta.env.VITE_API_URL ?? '';
 
 /**
  * Every failed request becomes one of these, so the UI can decide what to show from
@@ -28,9 +30,38 @@ interface RequestOptions {
   method?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
   body?: unknown;
   signal?: AbortSignal;
+  /** Set on the simulator's own requests, so its failures and delays do not apply to them. */
+  raw?: boolean;
+}
+
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * The simulator's "bad network". Does nothing unless a dial in the simulator panel is
+ * turned up. It runs before the real request, so a simulated failure never reaches the
+ * server and never half-saves anything.
+ */
+async function simulateNetwork() {
+  const { offline, failRate, failType, latencyMin, latencyMax } = getSimulator();
+  if (offline) {
+    throw new ApiError(0, 'NETWORK_ERROR', 'You are offline (simulated). Nothing was sent.');
+  }
+  if (latencyMax > 0) await wait(latencyMin + Math.random() * Math.max(0, latencyMax - latencyMin));
+  if (Math.random() >= failRate) return;
+
+  const asNetwork = failType === 'network' || (failType === 'mixed' && Math.random() < 0.5);
+  throw asNetwork
+    ? new ApiError(0, 'NETWORK_ERROR', 'Could not reach the server (simulated failure).')
+    : new ApiError(
+        503,
+        'SIMULATED_ERROR',
+        'The server answered with an error (simulated failure).',
+      );
 }
 
 export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  if (!options.raw) await simulateNetwork();
+
   let response: Response;
   try {
     response = await fetch(BASE_URL + path, {

@@ -20,7 +20,7 @@ export interface Cursor {
 
 const cursorSchema = z.object({
   dir: z.enum(['next', 'prev']),
-  sort: z.enum(['name', 'createdAt']),
+  sort: z.enum(['name', 'createdAt', 'company']),
   key: z.string().max(300),
   id: z.string().regex(/^\d{1,18}$/),
 });

@@ -8,26 +8,58 @@ export interface ListParams {
   q: string;
   company: string;
   tagId: string;
-  sort: SortField;
+  /** '' means the user has not chosen a sort; the server then lists the newest contacts first. */
+  sort: SortField | '';
   order: SortOrder;
+  /** Rows per page. */
+  limit: number;
+  /** Created between these days ("2026-01-31"), both included. Empty means no limit. */
+  createdFrom: string;
+  createdTo: string;
+  /** Only contacts that have no email / no phone. */
+  noEmail: boolean;
+  noPhone: boolean;
   cursor?: string;
 }
 
-const DEFAULTS = { q: '', company: '', tagId: '', sort: 'name', order: 'asc' } as const;
+export const PAGE_SIZES = [10, 25, 50, 100];
+
+const DEFAULTS = {
+  q: '',
+  company: '',
+  tagId: '',
+  sort: '',
+  order: 'asc',
+  limit: 25,
+  createdFrom: '',
+  createdTo: '',
+  noEmail: false,
+  noPhone: false,
+} as const;
+
+const isDay = (value: string | null): value is string => /^\d{4}-\d{2}-\d{2}$/.test(value ?? '');
 
 export function parseListParams(search: URLSearchParams): ListParams {
   const sort = search.get('sort');
   const order = search.get('order');
   const tagId = search.get('tagId') ?? '';
   const cursor = search.get('cursor');
+  const limit = Number(search.get('limit'));
+  const createdFrom = search.get('createdFrom');
+  const createdTo = search.get('createdTo');
 
   return {
     q: search.get('q') ?? DEFAULTS.q,
     company: search.get('company') ?? DEFAULTS.company,
     // A URL can be edited by hand, so anything unexpected falls back to the default.
     tagId: /^\d+$/.test(tagId) ? tagId : DEFAULTS.tagId,
-    sort: sort === 'createdAt' ? sort : DEFAULTS.sort,
+    sort: sort === 'createdAt' || sort === 'name' || sort === 'company' ? sort : DEFAULTS.sort,
     order: order === 'desc' ? order : DEFAULTS.order,
+    limit: PAGE_SIZES.includes(limit) ? limit : DEFAULTS.limit,
+    createdFrom: isDay(createdFrom) ? createdFrom : DEFAULTS.createdFrom,
+    createdTo: isDay(createdTo) ? createdTo : DEFAULTS.createdTo,
+    noEmail: search.get('noEmail') === 'true',
+    noPhone: search.get('noPhone') === 'true',
     ...(cursor && { cursor }),
   };
 }
@@ -47,7 +79,23 @@ export function updateListParams(
   const next = new URLSearchParams();
   for (const [key, value] of Object.entries(merged)) {
     const isDefault = value === DEFAULTS[key as keyof typeof DEFAULTS];
-    if (value && !isDefault) next.set(key, value);
+    if (value && !isDefault) next.set(key, String(value));
   }
   return next;
+}
+
+/**
+ * Only the filters, in the form the server takes them. Used by the actions that work on
+ * "everything that matches" (tag all, export all), which ignore sort and paging.
+ */
+export function toFilter(params: ListParams): Record<string, string> {
+  const filter: Record<string, string> = {};
+  if (params.q) filter.q = params.q;
+  if (params.tagId) filter.tagId = params.tagId;
+  if (params.company) filter.company = params.company;
+  if (params.createdFrom) filter.createdFrom = params.createdFrom;
+  if (params.createdTo) filter.createdTo = params.createdTo;
+  if (params.noEmail) filter.noEmail = 'true';
+  if (params.noPhone) filter.noPhone = 'true';
+  return filter;
 }

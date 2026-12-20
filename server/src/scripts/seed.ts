@@ -10,6 +10,7 @@
 import { parseArgs } from 'node:util';
 import { migrate } from '../db/migrate.js';
 import { pool } from '../db/pool.js';
+import { FIRST_NAMES, LAST_NAMES } from './seed-names.js';
 
 const { values } = parseArgs({
   options: { count: { type: 'string', default: '10000' }, reset: { type: 'boolean' } },
@@ -19,110 +20,6 @@ const BATCH_SIZE = 5000;
 if (!Number.isInteger(COUNT) || COUNT < 1)
   throw new Error('--count must be a positive whole number');
 
-const FIRST_NAMES = [
-  'Aarav',
-  'Aisha',
-  'Alice',
-  'Amara',
-  'Ananya',
-  'Andre',
-  'Bob',
-  'Camila',
-  'Carol',
-  'Chen',
-  'Dana',
-  'Daniel',
-  'Diego',
-  'Elena',
-  'Emma',
-  'Ethan',
-  'Fatima',
-  'Felix',
-  'Grace',
-  'Hana',
-  'Hugo',
-  'Ibrahim',
-  'Ines',
-  'Isla',
-  'Jack',
-  'James',
-  'Jin',
-  'Kavya',
-  'Kenji',
-  'Layla',
-  'Leo',
-  'Liam',
-  'Lucas',
-  'Maria',
-  'Mateo',
-  'Maya',
-  'Mei',
-  'Mia',
-  'Noah',
-  'Nora',
-  'Olivia',
-  'Omar',
-  'Priya',
-  'Rahul',
-  'Ravi',
-  'Rosa',
-  'Sara',
-  'Sofia',
-  'Tariq',
-  'Yuki',
-];
-const LAST_NAMES = [
-  'Ahmed',
-  'Ali',
-  'Anderson',
-  'Bailey',
-  'Brown',
-  'Chen',
-  'Clark',
-  'Costa',
-  'Davis',
-  'Diaz',
-  'Evans',
-  'Fernandez',
-  'Garcia',
-  'Gupta',
-  'Hall',
-  'Hassan',
-  'Ito',
-  'Jackson',
-  'Johnson',
-  'Jones',
-  'Kapoor',
-  'Khan',
-  'Kim',
-  'Kumar',
-  'Lee',
-  'Lopez',
-  'Martin',
-  'Mehta',
-  'Miller',
-  'Moore',
-  'Nguyen',
-  'Novak',
-  'Okafor',
-  'Patel',
-  'Perez',
-  'Reddy',
-  'Rossi',
-  'Santos',
-  'Sato',
-  'Shah',
-  'Singh',
-  'Smith',
-  'Suzuki',
-  'Tanaka',
-  'Taylor',
-  'Thomas',
-  'Walker',
-  'Wang',
-  'Wilson',
-  'Young',
-];
 const COMPANIES = [
   'Acme Corp',
   'Acme Labs',
@@ -181,6 +78,9 @@ function phone(): string {
   return `+44 20 7946 ${digits(4)}`;
 }
 
+const AVATAR_SERVICE =
+  'https://api.dicebear.com/9.x/notionists/svg?backgroundColor=b6e3f4,c0aede,d1d4f9,ffd5dc,ffdfbf';
+
 const THREE_YEARS_MS = 3 * 365 * 24 * 60 * 60 * 1000;
 const NEWEST = Date.parse('2026-12-01T00:00:00Z');
 
@@ -214,6 +114,7 @@ for (let offset = 0; offset < COUNT; offset += BATCH_SIZE) {
   const phones: (string | null)[] = [];
   const companies: (string | null)[] = [];
   const createdAts: string[] = [];
+  const avatarUrls: (string | null)[] = [];
 
   for (let i = 0; i < size; i++) {
     const first = pick(FIRST_NAMES);
@@ -229,16 +130,20 @@ for (let offset = 0; offset < COUNT; offset += BATCH_SIZE) {
     phones.push(random() < 0.9 ? phone() : null);
     companies.push(company);
     createdAts.push(new Date(NEWEST - Math.floor(random() * THREE_YEARS_MS)).toISOString());
+    // About 85% have a picture: an illustrated avatar drawn by DiceBear's public service
+    // from the number in the address. No real person's photo is used.
+    avatarUrls.push(random() < 0.85 ? `${AVATAR_SERVICE}&seed=${offset + i + 1}` : null);
   }
 
   // One INSERT per batch: unnest() turns the arrays into rows.
   const inserted = await pool.query<{ id: string }>(
-    `INSERT INTO contacts (first_name, last_name, email, phone, company, created_at, updated_at)
+    `INSERT INTO contacts
+       (first_name, last_name, email, phone, company, created_at, updated_at, avatar_url)
      SELECT * FROM unnest(
        $1::text[], $2::text[], $3::text[], $4::text[], $5::text[],
-       $6::timestamptz[], $6::timestamptz[])
+       $6::timestamptz[], $6::timestamptz[], $7::text[])
      RETURNING id`,
-    [firstNames, lastNames, emails, phones, companies, createdAts],
+    [firstNames, lastNames, emails, phones, companies, createdAts, avatarUrls],
   );
 
   const taggedContacts: string[] = [];
@@ -261,6 +166,12 @@ for (let offset = 0; offset < COUNT; offset += BATCH_SIZE) {
     console.log(`  ${(offset + size).toLocaleString()} / ${COUNT.toLocaleString()}`);
   }
 }
+
+// The seed inserts tag links in bulk, so set each tag's stored contact count once at the end.
+await pool.query(
+  `UPDATE tags t
+   SET contact_count = (SELECT count(*) FROM contact_tags ct WHERE ct.tag_id = t.id)`,
+);
 
 // Refresh the planner's statistics so it picks good query plans straight away.
 await pool.query('ANALYZE');

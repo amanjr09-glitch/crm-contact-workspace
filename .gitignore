@@ -6,3 +6,7 @@ dist/
 *.log
 .DS_Store
 coverage/
+
+# The repo uses npm. A local pnpm lockfile is not part of it.
+pnpm-lock.yaml
+pnpm-workspace.yaml

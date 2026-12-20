@@ -13,6 +13,9 @@ const schema = z.object({
   DATABASE_URL: z.string().default('postgres://crm:crm@localhost:5433/crm'),
   // Comma-separated list of frontend origins allowed to call this API.
   CORS_ORIGIN: z.string().default('http://localhost:5173'),
+  // "Everything that matches" actions (tag all, export all) work through the contacts
+  // this many at a time, so no single query or transaction grows with the size of the list.
+  BULK_BATCH_SIZE: z.coerce.number().int().positive().default(5_000),
 });
 
 export const env = schema.parse(process.env);
