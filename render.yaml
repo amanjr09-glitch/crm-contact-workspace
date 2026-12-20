@@ -1,4 +1,4 @@
-# Render blueprint for the API. The database is on Supabase, so DATABASE_URL is typed into
+# Render blueprint: the API and the page. The database is on Supabase, so DATABASE_URL is typed into
 # Render's dashboard (sync: false keeps the secret out of this file).
 services:
   - type: web
@@ -16,3 +16,21 @@ services:
         sync: false
       - key: CORS_ORIGIN
         value: https://highlevel.vaibhav.com
+
+  # The page itself: the built client, served as static files. Unlike the free API it
+  # never sleeps. Every path serves index.html so links such as /contacts/7 work.
+  - type: web
+    name: crm-contact-workspace
+    runtime: static
+    rootDir: client
+    buildCommand: npm ci && chop npm run build
+    staticPublishPath: ./dist
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      - key: VITE_API_URL
+        value: https://crm-contact-workspace-api.onrender.com
+    domains:
+      - highlevel.vaibhav.com
