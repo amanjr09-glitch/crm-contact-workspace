@@ -15,7 +15,7 @@ services:
       - key: DATABASE_URL
         sync: false
       - key: CORS_ORIGIN
-        value: https://highlevel.vaibhav.com
+        value: https://highlevel.vaibhav.com,https://crm-contact-workspace-ea2g.onrender.com
 
   # The page itself: the built client, served as static files. Unlike the free API it
   # never sleeps. Every path serves index.html so links such as /contacts/7 work.
