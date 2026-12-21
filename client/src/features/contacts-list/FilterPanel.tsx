@@ -206,22 +206,20 @@ export function FilterPanel({ params, onChange }: Props) {
               <div className="grid grid-cols-2 gap-2">
                 <div className="grid gap-1.5">
                   <Label htmlFor="created-from">Created from</Label>
-                  <Input
+                  <DateInput
                     id="created-from"
-                    type="date"
                     value={createdFrom}
                     max={createdTo || undefined}
-                    onChange={(event) => onChange({ createdFrom: event.target.value })}
+                    onCommit={(day) => onChange({ createdFrom: day })}
                   />
                 </div>
                 <div className="grid gap-1.5">
                   <Label htmlFor="created-to">Created to</Label>
-                  <Input
+                  <DateInput
                     id="created-to"
-                    type="date"
                     value={createdTo}
                     min={createdFrom || undefined}
-                    onChange={(event) => onChange({ createdTo: event.target.value })}
+                    onCommit={(day) => onChange({ createdTo: day })}
                   />
                 </div>
               </div>
@@ -272,6 +270,42 @@ export function FilterPanel({ params, onChange }: Props) {
 }
 
 /** One line of step one: an icon, the filter's name, and its current value if it has one. */
+/**
+ * A date box that keeps what is being typed to itself until it is a whole date.
+ * While the year is typed, the browser reports "0002", then "0020", and so on. Sending each
+ * of those to the URL re-rendered the box mid-keystroke, and the year never got past one digit.
+ */
+function DateInput(props: {
+  id: string;
+  value: string;
+  min?: string;
+  max?: string;
+  onCommit: (day: string) => void;
+}) {
+  const { value, onCommit, ...rest } = props;
+  const [draft, setDraft] = useState(value);
+  // When the filter changes from outside (Clear dates, a removed chip), show the new value.
+  const [lastValue, setLastValue] = useState(value);
+  if (value !== lastValue) {
+    setLastValue(value);
+    setDraft(value);
+  }
+
+  return (
+    <Input
+      {...rest}
+      type="date"
+      value={draft}
+      onChange={(event) => {
+        const day = event.target.value;
+        setDraft(day);
+        // Empty clears the filter. A year before 1000 is still being typed.
+        if (day === '' || day >= '1000') onCommit(day);
+      }}
+    />
+  );
+}
+
 function FilterRow(props: { icon: LucideIcon; label: string; value: string; onClick: () => void }) {
   return (
     <li>

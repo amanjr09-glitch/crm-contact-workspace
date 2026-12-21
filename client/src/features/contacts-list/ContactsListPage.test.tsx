@@ -1,4 +1,4 @@
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { makeContact, mockApi, renderApp } from '../../test/renderApp';
@@ -132,6 +132,29 @@ describe('contacts list', () => {
     await user.click(screen.getByRole('button', { name: 'Remove filter No email' }));
     await waitFor(() => expect(lastUrl()).not.toContain('noEmail'));
     expect(lastUrl()).toContain('company=Globex');
+  });
+
+  it('keeps a half-typed date in the box and only filters once the year is complete', async () => {
+    const calls = mockApi(({ url }) => (isList(url) ? [200, page(twoContacts)] : undefined));
+    renderApp('/');
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole('button', { name: /Filters/ }));
+    const panel = within(await screen.findByRole('dialog'));
+    await user.click(panel.getByRole('button', { name: /Created/ }));
+    const from = panel.getByLabelText<HTMLInputElement>('Created from');
+
+    // A browser reports "0002" after the first digit of the year is typed.
+    fireEvent.change(from, { target: { value: '0002-06-01' } });
+    expect(from.value).toBe('0002-06-01');
+    fireEvent.change(from, { target: { value: '2026-06-01' } });
+
+    await waitFor(() => expect(calls.at(-1)?.url).toContain('createdFrom=2026-06-01'));
+    expect(calls.some((call) => call.url.includes('createdFrom=0002'))).toBe(false);
+
+    // Clearing from outside the box empties it too.
+    await user.click(panel.getByRole('button', { name: 'Clear dates' }));
+    expect(from.value).toBe('');
   });
 
   it('sorts by company from its header menu', async () => {
