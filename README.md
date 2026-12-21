@@ -3,6 +3,8 @@
 > Browse, search, filter and edit contacts and their tags. Built so that search, filtering,
 > sorting and pagination stay fast with millions of contacts.
 
+**▶ Video walkthrough:** [Watch on Loom](https://www.loom.com/share/01592ddede984d2a98080935fd256c06)
+
 **Live demo:** <https://crm-contact-workspace-ea2g.onrender.com> (50,000 seeded contacts).
 The API runs on a free plan that sleeps when idle, so the first load can take up to a minute.
 
