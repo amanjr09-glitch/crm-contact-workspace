@@ -1,3 +1,4 @@
+import { LOCAL_TIME_ZONE } from '../lib/format';
 import { getSimulator } from '../lib/simulatorSettings';
 import { BASE_URL, request } from './client';
 import { teammateEdit } from './teammate';
@@ -38,6 +39,8 @@ export function listContacts(params: ListContactsParams, signal?: AbortSignal) {
     // Empty text and switched-off filters are simply left out of the request.
     if (value !== undefined && value !== '' && value !== false) query.set(key, String(value));
   }
+  // The table shows local dates, so a date filter is cut at local midnight too.
+  if (params.createdFrom || params.createdTo) query.set('timeZone', LOCAL_TIME_ZONE);
   return request<ContactPage>(`/api/contacts?${query}`, { signal });
 }
 

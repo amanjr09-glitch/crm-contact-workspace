@@ -22,8 +22,8 @@ export async function listContacts(query: ListQuery): Promise<ContactPage> {
   // the list most often wants, and it is served by the (created_at, id) index.
   const sort = query.sort ?? 'createdAt';
   const order = query.sort ? query.order : 'desc';
-  const { q, tagId, company, createdFrom, createdTo, noEmail, noPhone } = query;
-  const filters = { q, tagId, company, createdFrom, createdTo, noEmail, noPhone };
+  const { q, tagId, company, createdFrom, createdTo, timeZone, noEmail, noPhone } = query;
+  const filters = { q, tagId, company, createdFrom, createdTo, timeZone, noEmail, noPhone };
   const cursor = query.cursor ? decodeCursor(query.cursor, sort) : null;
 
   // Going back a page = read the index in the opposite direction, then flip the rows.

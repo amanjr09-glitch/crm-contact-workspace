@@ -150,6 +150,9 @@ describe('contacts list', () => {
     fireEvent.change(from, { target: { value: '2026-06-01' } });
 
     await waitFor(() => expect(calls.at(-1)?.url).toContain('createdFrom=2026-06-01'));
+    // The table shows local dates, so the filter must cut days in the same time zone.
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    expect(calls.at(-1)?.url).toContain(`timeZone=${encodeURIComponent(zone)}`);
     expect(calls.some((call) => call.url.includes('createdFrom=0002'))).toBe(false);
 
     // Clearing from outside the box empties it too.

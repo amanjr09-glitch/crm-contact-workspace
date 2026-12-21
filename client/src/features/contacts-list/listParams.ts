@@ -1,4 +1,5 @@
 import type { SortField, SortOrder } from '../../api/types';
+import { LOCAL_TIME_ZONE } from '../../lib/format';
 
 /**
  * The list's search, filters, sort and page live in the URL, not in component state.
@@ -95,6 +96,7 @@ export function toFilter(params: ListParams): Record<string, string> {
   if (params.company) filter.company = params.company;
   if (params.createdFrom) filter.createdFrom = params.createdFrom;
   if (params.createdTo) filter.createdTo = params.createdTo;
+  if (params.createdFrom || params.createdTo) filter.timeZone = LOCAL_TIME_ZONE;
   if (params.noEmail) filter.noEmail = 'true';
   if (params.noPhone) filter.noPhone = 'true';
   return filter;

@@ -10,6 +10,17 @@ const optionalFilter = (max: number) =>
     .optional()
     .transform((value) => value || undefined);
 
+/** A named time zone that this server knows. Offsets like "+05:30" are not accepted. */
+function isTimeZone(zone: string) {
+  if (!/^[A-Za-z]/.test(zone)) return false;
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: zone });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** A query-string switch: on only when it is exactly "true". */
 const flag = z
   .enum(['true', 'false'])
@@ -23,6 +34,8 @@ export const listQuerySchema = z.object({
   // Days as "2026-01-31". Both ends are included.
   createdFrom: z.iso.date('Use a date like 2026-01-31').optional(),
   createdTo: z.iso.date('Use a date like 2026-01-31').optional(),
+  // Where those days start and end, as a zone name like "Asia/Kolkata". Left out means UTC.
+  timeZone: z.string().max(64).refine(isTimeZone, 'Use a zone like Asia/Kolkata').optional(),
   // "?noEmail=true" keeps only contacts without an email. Same for phone.
   noEmail: flag,
   noPhone: flag,
@@ -46,6 +59,7 @@ export const filterSchema = z.strictObject(
     company: true,
     createdFrom: true,
     createdTo: true,
+    timeZone: true,
     noEmail: true,
     noPhone: true,
   }).shape,

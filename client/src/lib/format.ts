@@ -1,3 +1,6 @@
+/** The viewer's zone, like "Asia/Kolkata". Sent with date filters so days match what is shown. */
+export const LOCAL_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
+
 /**
  * "12 Jan 2026". A plain day such as "2026-01-12" is read as local time; JavaScript would
  * otherwise read it as midnight UTC, which is the day before in the Americas.

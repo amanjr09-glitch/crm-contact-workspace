@@ -118,6 +118,20 @@ describe('GET /api/contacts', () => {
     expect(names(toOnly.body.items)).toEqual(['Alice Johnson']);
   });
 
+  it("cuts days in the viewer's time zone when one is sent", async () => {
+    // 20:00 UTC on 31 May is already 1 June in India.
+    await insertContact({ firstName: 'Late', lastName: 'Evening', createdAt: '2024-05-31T20:00:00Z' });
+    const june = { createdFrom: '2024-06-01', createdTo: '2024-06-01' };
+
+    const utc = await api.get('/api/contacts').query(june);
+    const india = await api.get('/api/contacts').query({ ...june, timeZone: 'Asia/Calcutta' });
+    const bad = await api.get('/api/contacts').query({ ...june, timeZone: 'Mars/Olympus' });
+
+    expect(names(utc.body.items)).toEqual([]);
+    expect(names(india.body.items)).toEqual(['Late Evening']);
+    expect(bad.status).toBe(400);
+  });
+
   it('finds contacts that have no email or no phone', async () => {
     await insertContact({ firstName: 'Dan', lastName: 'Brown', email: 'dan@acme.com' });
 

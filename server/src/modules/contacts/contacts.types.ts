@@ -41,6 +41,8 @@ export interface ContactFilters {
   /** Days as "2026-01-31", both included. */
   createdFrom?: string;
   createdTo?: string;
+  /** The zone those days are cut in, like "Asia/Kolkata". Left out means UTC. */
+  timeZone?: string;
   noEmail?: boolean;
   noPhone?: boolean;
   /** Only contacts that do not have this tag yet. Used when tagging in batches. */

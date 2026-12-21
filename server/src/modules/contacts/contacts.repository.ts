@@ -259,6 +259,36 @@ export async function touch(db: Db, ids: string[]): Promise<void> {
 // --- building the WHERE clause -------------------------------------------------------------
 
 /**
+ * The instant a day ("2026-01-31") starts in a time zone, `plusDays` days later.
+ * Worked out here, not in SQL, because browsers send old zone names such as "Asia/Calcutta"
+ * that a database's own zone list may not have.
+ */
+function startOfDay(day: string, timeZone: string, plusDays: number): Date {
+  const [year, month, date] = day.split('-').map(Number) as [number, number, number];
+  const wallClock = Date.UTC(year, month - 1, date + plusDays);
+  const clock = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    hourCycle: 'h23',
+    year: 'numeric',
+    month: 'numeric',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: 'numeric',
+    second: 'numeric',
+  });
+  /** How far the zone's clock is ahead of UTC at that instant, in milliseconds. */
+  const offsetAt = (instant: number) => {
+    const part = Object.fromEntries(
+      clock.formatToParts(instant).map(({ type, value }) => [type, Number(value)]),
+    ) as Record<string, number>;
+    const shown = Date.UTC(part.year!, part.month! - 1, part.day, part.hour, part.minute, part.second);
+    return shown - instant;
+  };
+  // The offset is looked up twice because it can change (daylight saving) near midnight.
+  return new Date(wallClock - offsetAt(wallClock - offsetAt(wallClock)));
+}
+
+/**
  * Turns the filters into SQL conditions. User input only ever goes into `params`
  * ($1, $2, ...), never into the SQL text, so it cannot inject SQL.
  */
@@ -287,8 +317,12 @@ function buildWhere(filters: ContactFilters): { clauses: string[]; params: unkno
   }
 
   // Created between two days. "< the day after createdTo" includes the whole last day.
-  if (filters.createdFrom) clauses.push(`c.created_at >= ${param(filters.createdFrom)}::date`);
-  if (filters.createdTo) clauses.push(`c.created_at < ${param(filters.createdTo)}::date + 1`);
+  // A day starts at midnight in the viewer's time zone, so the filter agrees with the dates
+  // they see. The right-hand side is a constant, so the created_at index is still used.
+  const midnight = (day: string, plusDays: number) =>
+    param(startOfDay(day, filters.timeZone ?? 'UTC', plusDays));
+  if (filters.createdFrom) clauses.push(`c.created_at >= ${midnight(filters.createdFrom, 0)}`);
+  if (filters.createdTo) clauses.push(`c.created_at < ${midnight(filters.createdTo, 1)}`);
 
   // Used when tagging everyone in batches: skip the contacts that already have the tag.
   if (filters.withoutTagId) {
