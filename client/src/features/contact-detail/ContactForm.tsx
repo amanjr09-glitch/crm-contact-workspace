@@ -4,6 +4,7 @@ import { ApiError } from '../../api/client';
 import { useUpdateContact } from '../../api/queries';
 import type { Contact } from '../../api/types';
 import { ErrorNotice } from '../../components/ErrorNotice';
+import { useReportDirty } from '../../components/UnsavedChangesGuard';
 import { ContactFields } from './ContactFields';
 import {
   diffChanges,
@@ -19,9 +20,11 @@ interface Props {
   contact: Contact;
   /** Called when the form closes. `saved` is true when something was written. */
   onDone: (saved: boolean) => void;
+  /** Told whether the form holds edits that are not saved yet. */
+  onDirtyChange: (dirty: boolean) => void;
 }
 
-export function ContactForm({ contact, onDone }: Props) {
+export function ContactForm({ contact, onDone, onDirtyChange }: Props) {
   // `base` is the version of the contact this form was filled from. Its `version`
   // number goes to the server with the save, which is how a stale form is detected.
   const [base, setBase] = useState(contact);
@@ -30,6 +33,7 @@ export function ContactForm({ contact, onDone }: Props) {
   // Set when the server rejects a save because someone else saved first.
   const [theirs, setTheirs] = useState<Contact | null>(null);
   const update = useUpdateContact(contact.id);
+  useReportDirty(Object.keys(diffChanges(base, values)).length > 0, onDirtyChange);
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault();

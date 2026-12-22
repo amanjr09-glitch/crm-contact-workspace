@@ -160,6 +160,45 @@ describe('contacts list', () => {
     expect(from.value).toBe('');
   });
 
+  it('warns before throwing away a half-filled new contact', async () => {
+    mockApi(({ url }) => (isList(url) ? [200, page(twoContacts)] : undefined));
+    renderApp('/');
+    const user = userEvent.setup();
+    const reload = () => {
+      const event = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+
+    // An untouched form closes straight away, and a reload is not interrupted.
+    await user.click(await screen.findByRole('button', { name: 'Add contact' }));
+    expect(reload()).toBe(false);
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Add contact' }));
+    await user.type(screen.getByLabelText('First name'), 'Dana');
+    // The browser shows its own "Leave site?" prompt for a reload.
+    expect(reload()).toBe(true);
+
+    // Cancel, Escape and the X all ask first. "Keep editing" loses nothing.
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    const warning = within(screen.getByRole('dialog', { name: 'Discard unsaved changes?' }));
+    await user.click(warning.getByRole('button', { name: 'Keep editing' }));
+    expect(screen.getByLabelText<HTMLInputElement>('First name').value).toBe('Dana');
+
+    // The reload shortcut is caught and gets our own warning, not the browser's.
+    const notCaught = fireEvent.keyDown(window, { key: 'r', metaKey: true });
+    expect(notCaught).toBe(false);
+    const reloadWarning = within(await screen.findByRole('dialog', { name: 'Reload and lose your changes?' }));
+    await user.click(reloadWarning.getByRole('button', { name: 'Keep editing' }));
+
+    await user.keyboard('{Escape}');
+    await user.click(await screen.findByRole('button', { name: 'Discard changes' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(reload()).toBe(false);
+  });
+
   it('sorts by company from its header menu', async () => {
     const calls = mockApi(({ url }) => (isList(url) ? [200, page(twoContacts)] : undefined));
     renderApp('/');

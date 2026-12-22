@@ -14,6 +14,7 @@ import { ApiError } from '../../api/client';
 import { useCreateContact } from '../../api/queries';
 import { ContactAvatar } from '../../components/ContactAvatar';
 import { ErrorNotice } from '../../components/ErrorNotice';
+import { useReportDirty, useUnsavedChangesGuard } from '../../components/UnsavedChangesGuard';
 import { ContactFields } from './ContactFields';
 import { EMPTY_VALUES, toNewContact, validate, type FieldErrors } from './formLogic';
 
@@ -24,8 +25,10 @@ interface Props {
 
 /** The dialog behind the "Add contact" button. On success it opens the new contact's profile. */
 export function AddContactDialog({ open, onOpenChange }: Props) {
+  const guard = useUnsavedChangesGuard(() => onOpenChange(false));
+
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={(next) => (next ? onOpenChange(true) : guard.requestClose())}>
       <DialogContent className="max-h-[90vh] gap-6 overflow-y-auto sm:max-w-xl">
         <DialogHeader>
           <DialogTitle className="text-xl tracking-tight">Add contact</DialogTitle>
@@ -34,14 +37,20 @@ export function AddContactDialog({ open, onOpenChange }: Props) {
           </DialogDescription>
         </DialogHeader>
         {/* Mounted only while the dialog is open, so it is empty again next time. */}
-        <AddContactForm onCancel={() => onOpenChange(false)} />
+        <AddContactForm onCancel={guard.requestClose} onDirtyChange={guard.setDirty} />
+        {guard.warning}
       </DialogContent>
     </Dialog>
   );
 }
 
-function AddContactForm({ onCancel }: { onCancel: () => void }) {
+function AddContactForm(props: { onCancel: () => void; onDirtyChange: (dirty: boolean) => void }) {
+  const { onCancel, onDirtyChange } = props;
   const [values, setValues] = useState(EMPTY_VALUES);
+  useReportDirty(
+    Object.values(values).some((value) => value.trim() !== ''),
+    onDirtyChange,
+  );
   const [errors, setErrors] = useState<FieldErrors>({});
   const create = useCreateContact();
   const navigate = useNavigate();

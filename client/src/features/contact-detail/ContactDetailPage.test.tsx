@@ -75,6 +75,20 @@ describe('contact detail', () => {
     expect(calls.some((call) => call.method === 'PATCH')).toBe(false);
   });
 
+  it('warns before throwing away unsaved edits', async () => {
+    mockApi(({ url }) => (isContact(url) ? [200, makeContact()] : undefined));
+    renderApp('/contacts/7');
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole('button', { name: 'Edit contact' }));
+    await user.type(screen.getByLabelText('Company'), ' Ltd');
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    expect(screen.getByRole('dialog', { name: 'Discard unsaved changes?' })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Discard changes' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
   it('shows a server field error next to the field', async () => {
     mockApi(({ url, method }) => {
       if (method === 'PATCH') {

@@ -36,6 +36,7 @@ import type { ActivityView } from '../activity/activityViews';
 import { describeActivity } from '../activity/describeActivity';
 import { ContactTags } from '../tags/ContactTags';
 import { completeness } from './completeness';
+import { useUnsavedChangesGuard } from '../../components/UnsavedChangesGuard';
 import { ContactForm } from './ContactForm';
 
 /** The tabs that filter the activity feed. These are real. */
@@ -99,9 +100,13 @@ function Profile({ contact }: { contact: Contact }) {
   // Point the simulator at this contact while its profile is open.
   useEffect(() => setSimulatorTarget(contact), [contact]);
 
+  const guard = useUnsavedChangesGuard(() => setEditing(false));
+
+  /** A save closes the form. Anything else asks first if there are unsaved edits. */
   function closeForm(saved: boolean) {
+    if (!saved) return guard.requestClose();
     setEditing(false);
-    if (saved) toast.success('Contact saved');
+    toast.success('Contact saved');
   }
 
   return (
@@ -161,7 +166,7 @@ function Profile({ contact }: { contact: Contact }) {
         </PanelSection>
       </aside>
 
-      <Dialog open={editing} onOpenChange={setEditing}>
+      <Dialog open={editing} onOpenChange={(open) => (open ? setEditing(true) : closeForm(false))}>
         <DialogContent className="max-h-[90vh] gap-0 overflow-y-auto p-0 sm:max-w-xl">
           <DialogHeader className="p-6 pb-4">
             <DialogTitle className="text-xl tracking-tight">Edit contact</DialogTitle>
@@ -185,8 +190,9 @@ function Profile({ contact }: { contact: Contact }) {
               className="mb-5 size-16 border-4 border-background [&_[data-slot=avatar-fallback]]:text-xl"
             />
             {/* Mounted only while the dialog is open, so it always starts from the saved values. */}
-            <ContactForm contact={contact} onDone={closeForm} />
+            <ContactForm contact={contact} onDone={closeForm} onDirtyChange={guard.setDirty} />
           </div>
+          {guard.warning}
         </DialogContent>
       </Dialog>
     </div>
